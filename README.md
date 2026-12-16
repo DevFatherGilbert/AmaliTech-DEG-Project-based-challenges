@@ -8,27 +8,33 @@ Clients send an `Idempotency-Key` header with each payment request. Reusing the 
 
 ## Architecture Diagram
 
+
+
 ```mermaid
 flowchart TD
-    Client[Client] -->|Payment request and key| API[FastAPI]
-    API --> Store[Check PostgreSQL for the key]
+    Client[Client] -->|Payment request + Idempotency-Key| API[FastAPI]
+    API --> Fingerprint[Generate payload fingerprint]
+    Fingerprint --> Store[Look up idempotency key in PostgreSQL]
     Store --> KeyExists{Does the key exist?}
 
-    KeyExists -->|No| NewPayment[Save a new payment]
-    NewPayment -->|Charge once| Provider[Payment provider simulator]
-    Provider --> SaveResult[Save the payment outcome]
-    SaveResult --> API
+    KeyExists -->|No| NewPayment[Create payment record]
+    NewPayment --> Provider[Process payment with provider]
+    Provider --> SaveResult[Save payment outcome]
+    SaveResult --> Response[Build payment response]
 
-    KeyExists -->|Yes| SamePayload{Do the payload fingerprints match?}
-    SamePayload -->|No| Conflict[Return HTTP 409]
-    SamePayload -->|Yes| Completed{Is the result resolved?}
-    Completed -->|Yes| ExistingResult[Return the saved result]
-    Completed -->|No, on retry| Reconcile[Check the original payment with the provider]
-    Reconcile -->|Confirmed or still unknown| SaveResult
+    KeyExists -->|Yes| Compare{Do fingerprints match?}
+    Compare -->|No| Conflict[Return HTTP 409]
+    Compare -->|Yes| Resolved{Is the payment resolved?}
 
-    Conflict --> API
-    ExistingResult --> API
-    API -->|Payment response| Client
+    Resolved -->|Yes| ExistingResult[Retrieve existing payment result]
+    ExistingResult --> Response
+
+    Resolved -->|No| Reconcile[Reconcile original payment with provider]
+    Reconcile --> UpdateResult[Update payment outcome]
+    UpdateResult --> Response
+
+    Response --> Client
+    Conflict --> Client
 ```
 
 Reconciliation happens when a client retries with the same key. The API does not run a background reconciliation loop or send another charge for that payment.
@@ -47,55 +53,15 @@ Reconciliation happens when a client retries with the same key. The API does not
 ```text
 .
 |-- alembic/
-|   |-- versions/
-|   |   |-- 0001_create_idempotency_payments.py
-|   |   \-- 0002_remove_cached_response_columns.py
-|   |-- env.py
-|   \-- script.py.mako
+|   \-- versions/
 |-- app/
 |   |-- api/
-|   |   |-- __init__.py
-|   |   \-- payments.py
 |   |-- database/
-|   |   |-- __init__.py
-|   |   |-- base.py
-|   |   \-- connection.py
 |   |-- models/
-|   |   |-- __init__.py
-|   |   \-- payment.py
 |   |-- schemas/
-|   |   |-- __init__.py
-|   |   \-- payment.py
 |   |-- services/
-|   |   |-- __init__.py
-|   |   |-- payment_provider.py
-|   |   |-- payment_service.py
-|   |   \-- reconciliation_service.py
-|   |-- utils/
-|   |   |-- __init__.py
-|   |   |-- error_handling.py
-|   |   |-- fingerprint.py
-|   |   \-- responses.py
-|   |-- __init__.py
-|   |-- config.py
-|   |-- lifespan.py
-|   \-- main.py
+|   \-- utils/
 |-- tests/
-|   |-- __init__.py
-|   |-- conftest.py
-|   |-- test_concurrency.py
-|   |-- test_fingerprint.py
-|   |-- test_payment_api.py
-|   |-- test_payment_model.py
-|   |-- test_reconciliation.py
-|   \-- test_routes.py
-|-- .env.example
-|-- .gitignore
-|-- LICENSE
-|-- README.md
-|-- alembic.ini
-|-- pyproject.toml
-\-- requirements.txt
 ```
 
 ## Setup Instructions
@@ -246,7 +212,7 @@ PostgreSQL allows only one payment record for each idempotency key. When request
 
 ### Reconciliation
 
-If a provider result is uncertain, a retry with the same key checks the original payment reference. A confirmed result updates the existing record. If the provider still cannot confirm the outcome, the payment remains pending. Reconciliation never submits another charge.
+If the provider's response is lost or uncertain, the payment stays in the database as unresolved. When the client retries with the same key, the API finds that payment and checks its original provider reference instead of sending another charge. A confirmed success or failure updates the existing record; if the provider still cannot confirm the result, the payment remains pending and the API returns `202 Accepted`. Reconciliation starts from a client request; there is no background loop.
 
 ### Payment Provider
 
