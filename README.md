@@ -1,61 +1,61 @@
 # Idempotency Gateway
 
-A FastAPI payment API that protects against duplicate charges when clients retry requests after a timeout or a lost response. It stores payment operations in PostgreSQL and checks uncertain provider results when a client retries with the same idempotency key.
+A FastAPI payment API that stores payment operations in PostgreSQL and prevents duplicate charges when a client retries a request. A simulated provider handles payment and status requests.
 
-The included payment provider is a simulator. It supports charging and status lookups for the project's API and tests.
+## Clone and run
+
+You need Python 3.11 or newer and a PostgreSQL database. Make the database connection available to the application before running the migration.
+
+```bash
+git clone https://github.com/DevFatherGilbert/AmaliTech-DEG-Project-based-challenges.git
+cd AmaliTech-DEG-Project-based-challenges
+python -m venv .venv
+```
+
+Activate the virtual environment in PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+On macOS or Linux, activate it with:
+
+```bash
+source .venv/bin/activate
+```
+
+Install the dependencies, create the database tables, and start the API:
+
+```bash
+python -m pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+The API documentation is available at `http://127.0.0.1:8000/docs` while the server is running.
 
 ## Payment request flow
 
-Each payment request has two separate identifiers:
+Send an `Idempotency-Key` header with each payment request. The key identifies the operation, and the request body identifies what is being paid.
 
-- **Idempotency key:** identifies one client operation. The client sends it in the `Idempotency-Key` header.
-- **Payload fingerprint:** identifies the normalized request body. The application calculates it with SHA-256 and stores it separately from the key.
+- A new key starts one payment and saves its result.
+- Repeating the key with the same request returns the saved result. If the provider's result is uncertain, the API checks the existing payment before responding.
+- Reusing a key with different payment details returns HTTP `409 Conflict`.
+- Using a different key starts a separate payment, even when its request body matches another request.
 
-Before calculating a fingerprint, the application normalizes the amount to two decimal places and trims and uppercases the currency. It then serializes the request as compact JSON with sorted keys and hashes that text with SHA-256. The key is not included in the fingerprint.
-
-The key is looked up in PostgreSQL. The fingerprint decides whether a repeated key represents the same request:
-
-| Request | Behavior |
-| --- | --- |
-| New key | Reserve a `PROCESSING` payment row, then send one charge to the provider. Save the result in the same row. |
-| Existing key and matching fingerprint | Reuse the existing payment. Return its completed result or reconcile it if its outcome is unresolved. |
-| Existing key and different fingerprint | Reject the request with HTTP `409 Conflict`. The existing payment is left unchanged and no new charge is sent. |
-| Different key and matching fingerprint | Treat it as a new payment. The key identifies the operation, so an identical payload with a different key is not a duplicate request. |
-
-### Payment flow diagram
+### System overview
 
 ```mermaid
 flowchart TD
-    Client[Client] --> API[FastAPI application]
-    API --> PaymentService
-    PaymentService --> Prepare[Normalize request and create SHA-256 fingerprint]
-    Prepare --> Database[(PostgreSQL)]
-    Database --> ExistingKey{Does this key already exist?}
-
-    ExistingKey -->|No: new key, even for a matching payload| NewPayment[Create payment and send one charge]
-    NewPayment --> Provider[Payment Provider]
-    Provider --> ProviderResult{Is the result known?}
-    ProviderResult -->|Success or failure| SaveResult[Save the payment result]
-    ProviderResult -->|Unknown or timeout| SavePending[Keep the outcome pending]
-    SaveResult --> Response[Return HTTP response]
-    SavePending --> Response
-
-    ExistingKey -->|Yes| SamePayload{Does the fingerprint match?}
-    SamePayload -->|No| Conflict[Return 409 Conflict]
-    SamePayload -->|Yes| Complete{Is the payment complete?}
-    Complete -->|Yes| Replay[Return the existing result]
-    Replay --> Response
-    Complete -->|No: unresolved| Reconcile[ReconciliationService checks the saved payment reference]
-    Reconcile --> Confirmed{Did the provider confirm the result?}
-    Confirmed -->|Yes| Update[Update the existing payment]
-    Confirmed -->|No| KeepPending[Leave the payment pending]
-    Update --> Response
-    KeepPending --> Response
-
-    Response --> Client
+    Client[Client] --> API[FastAPI payment API]
+    API --> Payments[Payment processing]
+    Payments <--> Database[(PostgreSQL)]
+    Payments <--> Provider[Payment provider simulator]
+    Payments --> Reconciliation[Payment reconciliation]
+    Reconciliation --> Provider
+    Payments -->|result| API
+    API -->|response| Client
 ```
-
-When concurrent requests use the same key, PostgreSQL's unique constraint and insert-on-conflict handling allow only one request to reserve and charge the payment. Other requests use the record created by that request.
 
 ## Payment reconciliation
 
@@ -251,18 +251,7 @@ The database stores the payment operation and its status, not a copy of the HTTP
 └── README.md
 ```
 
-| Location | Responsibility |
-| --- | --- |
-| `app/main.py` | Creates the FastAPI application and includes the payment router. |
-| `app/lifespan.py` | Creates the database engine and payment services at startup, then closes the engine at shutdown. |
-| `app/api/` | Defines the payment endpoint and connects it to shared helpers. |
-| `app/database/` | Defines SQLAlchemy metadata and async engine/session helpers. |
-| `app/models/` | Defines the SQLAlchemy payment table and payment status values. |
-| `app/schemas/` | Validates payment request data and defines the response format. |
-| `app/services/` | Handles idempotency and payment processing, provider simulation, and reconciliation. |
-| `app/utils/` | Normalizes and fingerprints payloads, builds API responses, and formats API errors. |
-| `alembic/` | Contains database migration configuration and revisions. |
-| `tests/` | Tests API responses, fingerprinting, persistence, concurrency, and reconciliation. |
+
 
 ## Technology
 
@@ -296,7 +285,7 @@ The declared lower bounds are taken from `pyproject.toml`; PostgreSQL itself has
 
 ## Tests and linting
 
-The tests cover new payments, successful replays, conflicting payloads, identical payloads under different keys, request validation, concurrent requests, payment persistence, provider failures, uncertain outcomes, and retry-triggered reconciliation. A route test verifies that `/health` is no longer registered.
+
 
 Run the test suite and lint checks with:
 
