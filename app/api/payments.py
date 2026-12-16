@@ -15,7 +15,7 @@ router = APIRouter(
 )
 
 
-@router.post("/process-payment_api", tags=["Payments"])
+@router.post("/process-payment", tags=["Payments"])
 async def process_payment(
     payload: PaymentRequest,
     request: Request,

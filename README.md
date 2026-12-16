@@ -104,10 +104,26 @@ python -m pip install -r requirements.txt
 The application expects an existing PostgreSQL database with the project schema available.
 
 ```bash
-python -m uvicorn app.main:app --reload
+fastapi dev app/main.py
 ```
 
-Open the API at `http://127.0.0.1:8000` or view the Swagger documentation at `http://127.0.0.1:8000/docs`.
+Open the API at [http://127.0.0.1:8000](http://127.0.0.1:8000) or use the interactive [Swagger documentation](http://127.0.0.1:8000/docs).
+
+### Deploy on Render
+
+Push the repository to GitHub and create a new Blueprint in Render. The included
+`render.yaml` provisions a PostgreSQL database and a Python web service.
+
+The deploy runs database migrations before starting the API:
+
+```bash
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+Render exposes PostgreSQL through `DATABASE_URL`; the application converts
+PostgreSQL URLs to SQLAlchemy's `postgresql+asyncpg` format automatically.
 
 ## API Documentation
 
@@ -116,7 +132,7 @@ Open the API at `http://127.0.0.1:8000` or view the Swagger documentation at `ht
 #### Endpoint
 
 ```http
-POST /process-payment_api
+POST /process-payment
 ```
 
 #### Required Header
@@ -224,10 +240,16 @@ If a second request arrives with the same key while the first payment is still p
 
 ## Testing
 
-Run the tests with:
+Run the full test suite with:
 
 ```bash
 python -m pytest -v
+```
+
+Run only the reconciliation tests with:
+
+```bash
+python -m pytest -v tests/test_reconciliation.py
 ```
 
 The test suite covers:
@@ -240,3 +262,5 @@ The test suite covers:
 - Concurrent requests using the same key
 - Provider failures, uncertain outcomes, and retry-triggered reconciliation
 - Request fingerprint normalization and matching
+
+The reconciliation tests cover recovery after an uncertain provider result, provider-confirmed success or failure, repeated retries, and the absence of automatic reconciliation at startup.

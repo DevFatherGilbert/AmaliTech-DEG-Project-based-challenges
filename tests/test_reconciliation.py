@@ -48,7 +48,7 @@ async def test_crash_after_provider_success_recovers_without_duplicate_charge(
         await session.commit()
 
     retry = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "recover-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -83,7 +83,7 @@ async def test_confirmed_provider_failure_returns_502_and_replays(
     provider.charge = failing_charge  # type: ignore[method-assign]
 
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "fail-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -96,7 +96,7 @@ async def test_confirmed_provider_failure_returns_502_and_replays(
     }
 
     replay = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "fail-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -129,7 +129,7 @@ async def test_provider_confirmed_failure_reconciles_on_retry(
 
     provider.charge = timeout_charge  # type: ignore[method-assign]
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "reconcile-failed-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -142,7 +142,7 @@ async def test_provider_confirmed_failure_reconciles_on_retry(
         reason="Insufficient funds",
     )
     retry = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "reconcile-failed-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -186,7 +186,7 @@ async def test_unknown_provider_outcome_returns_202_and_reconciles_idempotently(
     provider.lookup = uncertain_lookup  # type: ignore[method-assign]
 
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "unknown-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -207,7 +207,7 @@ async def test_unknown_provider_outcome_returns_202_and_reconciles_idempotently(
 
     # The request triggers a provider status check; a lookup timeout stays unresolved.
     retry_before = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "unknown-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -225,7 +225,7 @@ async def test_unknown_provider_outcome_returns_202_and_reconciles_idempotently(
 
     # A later retry finds the provider still cannot confirm the payment.
     retry_unknown = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "unknown-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -248,7 +248,7 @@ async def test_unknown_provider_outcome_returns_202_and_reconciles_idempotently(
         status=ProviderPaymentStatus.SUCCESS,
     )
     retry_succeeded = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "unknown-001"},
         json={"amount": 100, "currency": "GHS"},
     )

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PaymentRequest(BaseModel):
-    """Validating incoming payload for POST /process-payment_api."""
+    """Validating incoming payload for POST /process-payment."""
 
     model_config = ConfigDict(
         json_schema_extra={

@@ -68,12 +68,12 @@ async def test_concurrent_conflicting_payloads_reject_one_with_409(
 
     r1, r2 = await asyncio.gather(
         client.post(
-            "/process-payment_api",
+            "/process-payment",
             headers={"Idempotency-Key": "concurrent-conflict"},
             json={"amount": 100, "currency": "GHS"},
         ),
         client.post(
-            "/process-payment_api",
+            "/process-payment",
             headers={"Idempotency-Key": "concurrent-conflict"},
             json={"amount": 250, "currency": "GHS"},
         ),
@@ -117,7 +117,7 @@ async def test_concurrent_retries_reconcile_one_existing_payment(
     responses = await asyncio.gather(
         *(
             client.post(
-                "/process-payment_api",
+                "/process-payment",
                 headers={"Idempotency-Key": "concurrent-reconcile"},
                 json={"amount": 100, "currency": "GHS"},
             )

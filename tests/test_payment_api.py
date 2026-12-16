@@ -1,4 +1,4 @@
-"""Integration tests for POST /process-payment_api validation, replay, and conflicts."""
+"""Integration tests for POST /process-payment validation, replay, and conflicts."""
 
 import httpx
 from app.models.payment import IdempotencyPaymentModel, IdempotencyStatus
@@ -14,7 +14,7 @@ async def test_first_payment_succeeds_with_standard_format(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     response = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-001"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -50,12 +50,12 @@ async def test_same_key_and_same_payload_replays_response_with_cache_hit(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-002"},
         json={"amount": 100, "currency": "GHS"},
     )
     second = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-002"},
         json={"currency": "ghs", "amount": 100},
     )
@@ -86,12 +86,12 @@ async def test_different_keys_with_same_payload_create_separate_payments(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "separate-001"},
         json={"amount": 100, "currency": "GHS"},
     )
     second = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "separate-002"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -110,7 +110,7 @@ async def test_same_key_and_different_payload_returns_409_conflict(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     first = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-003"},
         json={"amount": 100, "currency": "GHS"},
     )
@@ -135,7 +135,7 @@ async def test_same_key_and_different_payload_returns_409_conflict(
         }
 
     conflict = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-003"},
         json={"amount": 500, "currency": "GHS"},
     )
@@ -174,7 +174,7 @@ async def test_missing_idempotency_key_returns_400(
     provider: SimulatedPaymentProvider,
 ) -> None:
     response = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         json={"amount": 100, "currency": "GHS"},
     )
 
@@ -193,7 +193,7 @@ async def test_invalid_amount_returns_422(
     provider: SimulatedPaymentProvider,
 ) -> None:
     response = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-bad-amount"},
         json={"amount": 0, "currency": "GHS"},
     )
@@ -213,7 +213,7 @@ async def test_invalid_currency_returns_422(
     provider: SimulatedPaymentProvider,
 ) -> None:
     response = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-bad-currency"},
         json={"amount": 100, "currency": "12A"},
     )
@@ -231,7 +231,7 @@ async def test_invalid_request_structure_returns_422(
     provider: SimulatedPaymentProvider,
 ) -> None:
     response = await client.post(
-        "/process-payment_api",
+        "/process-payment",
         headers={"Idempotency-Key": "pay-bad-struct"},
         json={"amount": 100},
     )

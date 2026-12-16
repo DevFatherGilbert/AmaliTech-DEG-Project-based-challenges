@@ -3,9 +3,10 @@
 import httpx
 
 
-async def test_health_endpoint_is_not_registered(
+async def test_health_endpoint_is_registered(
     client: httpx.AsyncClient,
 ) -> None:
     response = await client.get("/health")
 
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
