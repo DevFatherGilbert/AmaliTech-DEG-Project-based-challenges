@@ -27,43 +27,29 @@ The key is looked up in PostgreSQL. The fingerprint decides whether a repeated k
 ```mermaid
 flowchart TD
     Client[Client] --> API[FastAPI application]
-    API --> Service[PaymentService]
-    Service --> Normalize[Validate and normalize payment payload]
-    Normalize --> Fingerprint[Create SHA-256 payload fingerprint]
-    Fingerprint --> Database[(PostgreSQL: look up idempotency key)]
-    Database --> Lookup{Does this idempotency key exist?}
+    API --> PaymentService
+    PaymentService --> Prepare[Normalize request and create SHA-256 fingerprint]
+    Prepare --> Database[(PostgreSQL)]
+    Database --> ExistingKey{Does this key already exist?}
 
-    Lookup -->|No: new key, including same payload under another key| Reserve[Insert PROCESSING row with key and fingerprint]
-    Reserve --> Charge[Send one charge using the saved payment reference]
-    Charge --> Provider[Payment Provider]
-    Provider --> ChargeResult{Charge result}
-    ChargeResult -->|SUCCESS| SaveSuccess[Save SUCCEEDED]
-    ChargeResult -->|FAILED| SaveFailure[Save FAILED]
-    ChargeResult -->|UNKNOWN or timeout| SavePending[Save PENDING_RECONCILIATION]
-    SaveSuccess --> Response[Build HTTP response]
-    SaveFailure --> Response
+    ExistingKey -->|No: new key, even for a matching payload| NewPayment[Create payment and send one charge]
+    NewPayment --> Provider[Payment Provider]
+    Provider --> ProviderResult{Is the result known?}
+    ProviderResult -->|Success or failure| SaveResult[Save the payment result]
+    ProviderResult -->|Unknown or timeout| SavePending[Keep the outcome pending]
+    SaveResult --> Response[Return HTTP response]
     SavePending --> Response
 
-    Lookup -->|Yes| Compare{Does the stored fingerprint match?}
-    Compare -->|No| Conflict[Return HTTP 409 Conflict]
-    Compare -->|Yes| Terminal{Is the payment SUCCEEDED or FAILED?}
-    Terminal -->|Yes| ExistingResult[Return result from the existing payment]
-    ExistingResult --> Response
-    Terminal -->|No: unresolved| Reconcile[PaymentService calls ReconciliationService on retry]
-    Reconcile --> Fresh{Is PROCESSING payment still fresh?}
-    Fresh -->|Yes| Wait[Wait and check the existing payment again]
-    Wait --> WaitStatus{Current payment status?}
-    WaitStatus -->|SUCCEEDED or FAILED| ExistingResult
-    WaitStatus -->|Still PROCESSING| Wait
-    WaitStatus -->|PENDING_RECONCILIATION| Reconcile
-    Fresh -->|No, or status is PENDING_RECONCILIATION| ProviderLookup[Look up the original payment reference]
-    ProviderLookup --> ProviderStatus[Payment Provider]
-    ProviderStatus --> LookupResult{Lookup result}
-    LookupResult -->|SUCCESS| ReconciledSuccess[Save SUCCEEDED]
-    LookupResult -->|FAILED| ReconciledFailure[Save FAILED]
-    LookupResult -->|UNKNOWN or lookup error| KeepPending[Leave payment unresolved]
-    ReconciledSuccess --> Response
-    ReconciledFailure --> Response
+    ExistingKey -->|Yes| SamePayload{Does the fingerprint match?}
+    SamePayload -->|No| Conflict[Return 409 Conflict]
+    SamePayload -->|Yes| Complete{Is the payment complete?}
+    Complete -->|Yes| Replay[Return the existing result]
+    Replay --> Response
+    Complete -->|No: unresolved| Reconcile[ReconciliationService checks the saved payment reference]
+    Reconcile --> Confirmed{Did the provider confirm the result?}
+    Confirmed -->|Yes| Update[Update the existing payment]
+    Confirmed -->|No| KeepPending[Leave the payment pending]
+    Update --> Response
     KeepPending --> Response
 
     Response --> Client
