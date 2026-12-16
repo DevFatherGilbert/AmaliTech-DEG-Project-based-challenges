@@ -10,7 +10,7 @@ app = FastAPI(
 app.include_router(router)
 
 
-@app.get("/health", tags=["Health"])
-async def health_check() -> dict[str, str]:
-    """Report whether the web process is running."""
+@app.get("/check_working", tags=["Health"])
+async def check_app() -> dict[str, str]:
+    """checking if the service is up and running."""
     return {"status": "ok"}
